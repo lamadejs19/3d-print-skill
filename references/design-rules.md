@@ -111,6 +111,53 @@ Before exporting:
 
 ---
 
+## Elephant Foot
+
+**Elephant foot** is the outward bulge at the first 1–3 layers of a print caused by:
+1. First-layer squish (intentional over-extrusion for bed adhesion)
+2. Heat from the bed softening the base material
+3. Top layers pressing down on not-yet-solidified first layers
+
+Typical magnitude: 0.2–0.5mm extra width per side on the first layer.
+
+### Consequences
+- Press-fit parts don't seat flush
+- Lids/caps don't close
+- Bearing seats are oversized at the base
+- Text/logos on the bottom face are crushed
+
+### Mitigations
+
+**Option A — Chamfer the bottom edge (recommended, model-level fix)**
+Add a 0.2–0.4mm chamfer at Z=0 on all outer edges. Use `chamfered_cylinder()` or
+`chamfered_box()` from `generate_model.py`:
+
+```python
+from generate_model import chamfered_cylinder
+# Instead of:
+part = m3d.Manifold.cylinder(height=20, radius_low=15, circular_segments=64)
+# Use:
+part = chamfered_cylinder(radius=15, height=20, chamfer=0.4, bottom=True)
+```
+
+**Option B — Slicer compensation (no model change needed)**
+In Bambu Studio: *Filament → Advanced → Elephant foot compensation → 0.2mm*
+In PrusaSlicer: *Print Settings → Advanced → Elephant foot compensation → 0.2mm*
+In Cura: *Shell → Elephant Foot Compensation → 0.2mm*
+
+**Option C — Reduce first-layer squish**
+Lower live Z adjust until first layer is barely touching bed. Less reliable for adhesion.
+
+### Recommended approach for precision parts
+Use **both** Option A (0.4mm chamfer in model) **and** Option B (0.2mm slicer compensation).
+The chamfer handles the geometric fit; slicer compensation handles remaining squish.
+
+### Rule of thumb
+Any part with a press-fit or close-tolerance mating surface at Z=0 needs a chamfer.
+Parts that only sit on a surface (decorative, non-mating) can skip it.
+
+---
+
 ## Common Geometry Anti-patterns
 
 | Anti-pattern | Problem | Fix |

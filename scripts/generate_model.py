@@ -7,12 +7,20 @@ eliminating the "N non-manifold edges" errors seen with numpy-stl or raw STL too
 
 See references/tolerances.md for fit clearances and dimensional compensation.
 See references/formats.md for 3MF vs STL guidance.
+See references/manifold-examples.md for advanced API usage.
 
 Usage:
     python3 generate_model.py --help
     python3 generate_model.py --preset cube --output output/
     python3 generate_model.py --outer-diameter 67.5 --inner-diameter 58.0 \
                                --height 8.0 --name lens_ring --output output/
+
+Component library (import in custom build scripts):
+    from generate_model import (
+        snap_tab, thread_profile, chamfered_cylinder,
+        make_hollow_cylinder, make_box_with_hole,
+        export_3mf, export_stl,
+    )
 """
 
 import argparse
@@ -89,6 +97,198 @@ def make_calibration_cube(size: float = 20.0) -> m3d.Manifold:
     20mm calibration cube — standard for tuning flow rate and dimensional accuracy.
     """
     return m3d.Manifold.cube([size, size, size])
+
+
+# ---------------------------------------------------------------------------
+# Component library — import these in custom build scripts
+# ---------------------------------------------------------------------------
+
+def snap_tab(
+    length: float = 8.0,
+    width: float = 4.0,
+    thickness: float = 1.5,
+    hook_depth: float = 0.8,
+    hook_angle_deg: float = 30.0,
+) -> m3d.Manifold:
+    """
+    Cantilevered snap-fit tab. Deflects along X axis.
+
+    Design notes (see references/tolerances.md):
+    - thickness 1.5mm = 3 perimeters at 0.4mm nozzle (minimum functional)
+    - Print with tab deflection direction along XY, NOT Z — XY layers are stronger
+    - For enclosure wall attachment, place base of tab flush with inner wall face
+
+    Args:
+        length:       Cantilever beam length (mm)
+        width:        Tab width in Y direction (mm)
+        thickness:    Beam thickness (mm) — min 1.2mm (3 perimeters)
+        hook_depth:   Hook engagement depth (mm) — 0.6–1.0mm typical
+        hook_angle_deg: Hook ramp angle — shallower = easier to release
+
+    Returns:
+        Manifold with base at origin, beam extending in +X, hook at tip
+    """
+    # Cantilever beam
+    beam = m3d.Manifold.cube([length, width, thickness])
+
+    # Hook wedge: ramp profile [base, tip, top-of-beam]
+    ramp_profile = m3d.CrossSection([
+        [0.0, 0.0],
+        [hook_depth, 0.0],
+        [0.0, thickness],
+    ])
+    ramp = m3d.Manifold.extrude(ramp_profile, height=width)
+    # Rotate so it extrudes in Y and sits on tip of beam
+    ramp = ramp.rotate([90, 0, 0]).translate([length, width, 0])
+
+    return beam + ramp
+
+
+def thread_profile(
+    major_radius: float,
+    minor_radius: float,
+    pitch: float,
+    turns: int,
+    segments: int = 64,
+) -> m3d.Manifold:
+    """
+    Approximate external thread as stacked revolved triangular rings.
+    Good enough for FDM — real helix threads require post-processing in slicer.
+
+    Design notes:
+    - Minimum reliable thread: M3 (major_radius=1.5, minor_radius=1.19, pitch=0.5)
+    - M2 is technically possible but fragile (see references/design-rules.md)
+    - Add +0.1–0.15mm to major_radius for FDM hole compensation on mating part
+
+    Args:
+        major_radius:  Outer thread radius (mm)
+        minor_radius:  Root/valley radius (mm) — typically major - pitch*0.6
+        pitch:         Distance between thread crests (mm)
+        turns:         Number of thread turns
+        segments:      Circle segments per revolution
+
+    Returns:
+        Manifold thread solid, base at Z=0, height = pitch * turns
+    """
+    rings: list[m3d.Manifold] = []
+    for i in range(turns):
+        z0 = i * pitch
+        z_mid = z0 + pitch * 0.5
+        z1 = z0 + pitch
+        # Triangle profile: valley → crest → valley
+        profile = m3d.CrossSection([
+            [minor_radius, z0],
+            [major_radius, z_mid],
+            [minor_radius, z1],
+        ])
+        ring = m3d.Manifold.revolve(profile, circular_segments=segments)
+        rings.append(ring)
+
+    result = rings[0]
+    for r in rings[1:]:
+        result = result + r
+    return result
+
+
+def chamfered_cylinder(
+    radius: float,
+    height: float,
+    chamfer: float = 0.4,
+    segments: int = 64,
+    bottom: bool = True,
+    top: bool = False,
+) -> m3d.Manifold:
+    """
+    Cylinder with chamfer at bottom and/or top edge.
+
+    Chamfering the bottom edge (Z=0) prevents elephant foot artefacts —
+    the first layer squish widens the base; a 0.2–0.4mm chamfer compensates.
+    See references/design-rules.md § Elephant Foot.
+
+    Args:
+        radius:   Cylinder radius (mm)
+        height:   Total height including chamfer (mm)
+        chamfer:  Chamfer width and height (mm) — 0.4mm = 1 layer at 0.4mm height
+        segments: Circle segments
+        bottom:   Apply chamfer at Z=0 (recommended: True)
+        top:      Apply chamfer at Z=height
+
+    Returns:
+        Manifold cylinder with chamfered edges
+    """
+    # Build revolved profile
+    r, h, c = radius, height, chamfer
+    pts = []
+
+    if bottom:
+        pts += [[r - c, 0.0], [r, c]]       # bottom chamfer
+    else:
+        pts += [[r, 0.0]]
+
+    if top:
+        pts += [[r, h - c], [r - c, h]]     # top chamfer
+    else:
+        pts += [[r, h]]
+
+    # Close the profile through the axis
+    pts += [[0.0, h], [0.0, 0.0]]
+
+    profile = m3d.CrossSection(pts)
+    return m3d.Manifold.revolve(profile, circular_segments=segments)
+
+
+def chamfered_box(
+    width: float,
+    depth: float,
+    height: float,
+    chamfer: float = 0.4,
+    bottom: bool = True,
+    top: bool = False,
+) -> m3d.Manifold:
+    """
+    Rectangular box with chamfered bottom and/or top edges.
+    Useful for all flat-bottom prints to mitigate elephant foot.
+
+    Args:
+        width, depth, height: Box outer dimensions (mm)
+        chamfer: Chamfer size (mm) — 0.4mm is one layer height
+        bottom:  Chamfer at Z=0
+        top:     Chamfer at Z=height
+    """
+    box = m3d.Manifold.cube([width, depth, height])
+
+    if bottom:
+        # Subtract a thin ring around the base perimeter
+        outer = m3d.Manifold.cube([width + 0.2, depth + 0.2, chamfer])
+        inner = m3d.Manifold.cube([width - chamfer * 2, depth - chamfer * 2, chamfer + 0.1])
+        inner = inner.translate([chamfer, chamfer, -0.05])
+        ring = outer.translate([-0.1, -0.1, 0]) - inner
+        # Clip to 45° chamfer shape using a scaled subtract
+        chamfer_cut = m3d.Manifold.extrude(
+            m3d.CrossSection([[0, 0], [chamfer, 0], [0, chamfer]]),
+            height=width + depth,
+        )
+        # Simple approach: just cut a small bevel using the cylinder chamfer as guide
+        # For boxes, offset the cross-section
+        cs = m3d.CrossSection.square([width, depth])
+        cs_inner = cs.offset(-chamfer, m3d.JoinType.Miter)
+        bevel_top = m3d.Manifold.extrude(cs, height=0.01)
+        bevel_bot = m3d.Manifold.extrude(cs_inner, height=0.01).translate([chamfer, chamfer, chamfer])
+        bevel = m3d.Manifold.hull([bevel_bot, bevel_top])
+        box = box - (m3d.Manifold.cube([width, depth, chamfer]) - bevel)
+
+    if top:
+        cs = m3d.CrossSection.square([width, depth])
+        cs_inner = cs.offset(-chamfer, m3d.JoinType.Miter)
+        bevel_top = m3d.Manifold.extrude(cs, height=0.01).translate([0, 0, height])
+        bevel_bot = m3d.Manifold.extrude(cs_inner, height=0.01).translate(
+            [chamfer, chamfer, height - chamfer]
+        )
+        bevel = m3d.Manifold.hull([bevel_bot, bevel_top])
+        top_block = m3d.Manifold.cube([width, depth, chamfer]).translate([0, 0, height - chamfer])
+        box = box - (top_block - bevel)
+
+    return box
 
 
 PRESETS = {

@@ -156,7 +156,7 @@ def export_3mf(manifold: m3d.Manifold, path: Path, name: str = "model") -> None:
         "xmlns": ns,
     })
     resources = ET.SubElement(root, "resources")
-    obj = ET.SubElement(resources, "object", attrib={"id": "1", "type": "model"})
+    obj = ET.SubElement(resources, "object", attrib={"id": "1", "type": "model", "name": name})
     mesh_el = ET.SubElement(obj, "mesh")
 
     vertices_el = ET.SubElement(mesh_el, "vertices")

@@ -176,8 +176,9 @@ def main() -> None:
         fixed_results = validate_mesh(save_path)
         if not args.json_output:
             print_report(fixed_results)
-
-    sys.exit(0 if results["passed"] else 1)
+        sys.exit(0 if fixed_results["passed"] else 1)
+    else:
+        sys.exit(0 if results["passed"] else 1)
 
 
 if __name__ == "__main__":

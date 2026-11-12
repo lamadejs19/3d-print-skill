@@ -132,11 +132,11 @@ def snap_tab(
     beam = m3d.Manifold.cube([length, width, thickness])
 
     # Hook wedge: ramp profile [base, tip, top-of-beam]
-    ramp_profile = m3d.CrossSection([
+    ramp_profile = m3d.CrossSection([[
         [0.0, 0.0],
         [hook_depth, 0.0],
         [0.0, thickness],
-    ])
+    ]])
     ramp = m3d.Manifold.extrude(ramp_profile, height=width)
     # Rotate so it extrudes in Y and sits on tip of beam
     ramp = ramp.rotate([90, 0, 0]).translate([length, width, 0])
@@ -176,11 +176,11 @@ def thread_profile(
         z_mid = z0 + pitch * 0.5
         z1 = z0 + pitch
         # Triangle profile: valley → crest → valley
-        profile = m3d.CrossSection([
+        profile = m3d.CrossSection([[
             [minor_radius, z0],
             [major_radius, z_mid],
             [minor_radius, z1],
-        ])
+        ]])
         ring = m3d.Manifold.revolve(profile, circular_segments=segments)
         rings.append(ring)
 
@@ -233,7 +233,7 @@ def chamfered_cylinder(
     # Close the profile through the axis
     pts += [[0.0, h], [0.0, 0.0]]
 
-    profile = m3d.CrossSection(pts)
+    profile = m3d.CrossSection([pts])
     return m3d.Manifold.revolve(profile, circular_segments=segments)
 
 
@@ -265,7 +265,7 @@ def chamfered_box(
         ring = outer.translate([-0.1, -0.1, 0]) - inner
         # Clip to 45° chamfer shape using a scaled subtract
         chamfer_cut = m3d.Manifold.extrude(
-            m3d.CrossSection([[0, 0], [chamfer, 0], [0, chamfer]]),
+            m3d.CrossSection([[[0, 0], [chamfer, 0], [0, chamfer]]]),
             height=width + depth,
         )
         # Simple approach: just cut a small bevel using the cylinder chamfer as guide
@@ -274,7 +274,7 @@ def chamfered_box(
         cs_inner = cs.offset(-chamfer, m3d.JoinType.Miter)
         bevel_top = m3d.Manifold.extrude(cs, height=0.01)
         bevel_bot = m3d.Manifold.extrude(cs_inner, height=0.01).translate([chamfer, chamfer, chamfer])
-        bevel = m3d.Manifold.hull([bevel_bot, bevel_top])
+        bevel = m3d.Manifold.batch_hull([bevel_bot, bevel_top])
         box = box - (m3d.Manifold.cube([width, depth, chamfer]) - bevel)
 
     if top:
@@ -284,7 +284,7 @@ def chamfered_box(
         bevel_bot = m3d.Manifold.extrude(cs_inner, height=0.01).translate(
             [chamfer, chamfer, height - chamfer]
         )
-        bevel = m3d.Manifold.hull([bevel_bot, bevel_top])
+        bevel = m3d.Manifold.batch_hull([bevel_bot, bevel_top])
         top_block = m3d.Manifold.cube([width, depth, chamfer]).translate([0, 0, height - chamfer])
         box = box - (top_block - bevel)
 

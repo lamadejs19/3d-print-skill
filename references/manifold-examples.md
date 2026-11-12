@@ -76,12 +76,12 @@ Extrude a 2D polygon along Z.
 
 ```python
 # Cross-section polygon (list of [x, y] points, CCW winding)
-cross_section = m3d.CrossSection([
+cross_section = m3d.CrossSection([[
     [0, 0], [20, 0], [20, 10], [10, 15], [0, 10]
-])
+]])
 
 extruded = m3d.Manifold.extrude(
-    cross_section=cross_section,
+    crossSection=cross_section,
     height=5.0,
     n_divisions=0,     # 0 = straight extrude
     twist_degrees=0.0, # spiral twist
@@ -91,7 +91,7 @@ extruded = m3d.Manifold.extrude(
 
 **Tapered hook example:**
 ```python
-hook_profile = m3d.CrossSection([[0,0],[8,0],[8,6],[4,10],[0,6]])
+hook_profile = m3d.CrossSection([[[0,0],[8,0],[8,6],[4,10],[0,6]]])
 hook = m3d.Manifold.extrude(hook_profile, height=4.0, scale_top=[0.7, 0.7])
 ```
 
@@ -104,15 +104,15 @@ Use for: vases, lens rings, knobs, bowls, bottles.
 
 ```python
 # Profile must be in the x≥0 half-plane (x is radius, y is height)
-profile = m3d.CrossSection([
+profile = m3d.CrossSection([[
     [10, 0],   # inner bottom
     [15, 0],   # outer bottom
     [15, 8],   # outer top
     [10, 8],   # inner top
-])
+]])
 
 ring = m3d.Manifold.revolve(
-    cross_section=profile,
+    crossSection=profile,
     circular_segments=64,
     revolve_degrees=360.0,  # < 360 for partial arc
 )
@@ -121,12 +121,12 @@ ring = m3d.Manifold.revolve(
 **Lens cap ring example:**
 ```python
 # Outer diameter 67.5mm, inner 65.5mm, height 8mm
-profile = m3d.CrossSection([
+profile = m3d.CrossSection([[
     [32.75, 0],
     [33.75, 0],
     [33.75, 8],
     [32.75, 8],
-])
+]])
 ring = m3d.Manifold.revolve(profile, circular_segments=128)
 ```
 
@@ -137,7 +137,7 @@ ring = m3d.Manifold.revolve(profile, circular_segments=128)
 Wraps a set of manifolds or points in their convex hull. Useful for organic shapes.
 
 ```python
-hull = m3d.Manifold.hull([
+hull = m3d.Manifold.batch_hull([
     m3d.Manifold.sphere(3).translate([0, 0, 0]),
     m3d.Manifold.sphere(3).translate([20, 0, 0]),
     m3d.Manifold.sphere(2).translate([10, 0, 15]),
@@ -179,7 +179,7 @@ def snap_tab(
     beam = m3d.Manifold.cube([length, width, thickness])
     # Hook ramp (wedge on end)
     ramp = m3d.Manifold.extrude(
-        m3d.CrossSection([[0,0],[hook,0],[0,thickness]]),
+        m3d.CrossSection([[[0,0],[hook,0],[0,thickness]]]),
         height=width,
     ).rotate([90,0,0]).translate([length, width, 0])
     return beam + ramp
@@ -206,11 +206,11 @@ def simple_thread_profile(
     h_per_turn = pitch
     for i in range(turns):
         z0 = i * h_per_turn
-        profile = m3d.CrossSection([
+        profile = m3d.CrossSection([[
             [minor_r, z0],
             [major_r, z0 + h_per_turn * 0.5],
             [minor_r, z0 + h_per_turn],
-        ])
+        ]])
         ring = m3d.Manifold.revolve(profile, circular_segments=64)
         segments.append(ring)
     result = segments[0]
@@ -239,7 +239,7 @@ lofted = m3d.Manifold.extrude(base, height=15.0, scale_top=[1.0, 1.0])
 # For true loft, use hull of two translated cross-sections:
 bottom_solid = m3d.Manifold.extrude(base, height=0.5)
 top_solid = m3d.Manifold.extrude(top, height=0.5).translate([0, 0, 15])
-lofted = m3d.Manifold.hull([bottom_solid, top_solid])
+lofted = m3d.Manifold.batch_hull([bottom_solid, top_solid])
 ```
 
 ---
@@ -325,10 +325,10 @@ TAB_L    = 6.0
 TAB_T    = 1.2    # 3 perimeters — minimum functional (tolerances.md)
 
 # Main ring
-ring_profile = m3d.CrossSection([
+ring_profile = m3d.CrossSection([[
     [INNER_R, 0], [OUTER_R, 0],
     [OUTER_R, HEIGHT], [INNER_R, HEIGHT],
-])
+]])
 ring = m3d.Manifold.revolve(ring_profile, circular_segments=128)
 
 # Top cap
@@ -340,7 +340,7 @@ body = ring + cap
 # Snap tabs (4x, evenly spaced)
 tab_beam = m3d.Manifold.cube([TAB_T, TAB_W, TAB_L])
 hook = m3d.Manifold.extrude(
-    m3d.CrossSection([[0,0],[0.6,0],[0,TAB_T]]),
+    m3d.CrossSection([[[0,0],[0.6,0],[0,TAB_T]]]),
     height=TAB_W,
 ).rotate([90,0,0]).translate([TAB_T, TAB_W, TAB_L - 0.6])
 tab = tab_beam + hook

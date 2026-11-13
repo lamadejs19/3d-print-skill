@@ -10,13 +10,16 @@ Search strategy (three-tier fallback):
   2. HTML fetch fallback — fetches candidate URLs and extracts numbers with regex
      when DDG returns no concrete millimeter values
   3. If both fail: emits a structured "not_found" result with suggested URLs
-     so the AI can use its own search_web / WebFetch tools to finish the job
+     so the AI can use its own search_web / WebFetch tools, or the Bright Data
+     MCP server, to finish the job. A page the AI fetched that way can be fed back
+     with --page so its numbers are extracted and cached like any other result.
 
 Usage:
     python3 search_specs.py "Canon EF 40mm f2.8 lens outer diameter"
     python3 search_specs.py "M3 hex nut width across flats"
     python3 search_specs.py "Raspberry Pi 4 board dimensions"
     python3 search_specs.py --url https://... "Canon EF 40mm specs"  # fetch a specific page
+    python3 search_specs.py --page saved.md --url https://... "query"  # cache a page saved from Bright Data
     python3 search_specs.py --list                    # show cached entries
     python3 search_specs.py --clear                   # clear cache
     python3 search_specs.py "query" --json            # JSON output for scripting
@@ -129,6 +132,25 @@ def fetch_url_specs(url: str, query: str) -> dict:
         }
 
 
+def page_specs(page: Path, query: str, url: Optional[str]) -> dict:
+    """
+    Extract measurements from a page the AI already fetched (e.g. Bright Data's
+    scrape_as_markdown output saved to a file), so it is cached like a search result.
+    """
+    text = page.read_text(encoding="utf-8", errors="replace")
+    text = re.sub(r'\s+', ' ', text)
+    measurements = _extract_measurements(text)
+    return {
+        "query": query,
+        "source_url": url,
+        "source": "saved_page",
+        "measurements": measurements,
+        "text_excerpt": text[:800],
+        "searched_at": datetime.now(timezone.utc).isoformat(),
+        "status": "fetched_with_data" if measurements["all_mm_plausible"] else "fetched_no_measurements",
+    }
+
+
 def search_ddg(query: str) -> dict:
     """Tier-1: DuckDuckGo Instant Answer API."""
     print(f"Searching DDG: {query}")
@@ -222,27 +244,34 @@ def search_web(query: str, fetch_url: Optional[str] = None) -> dict:
             f"Please use your search_web tool to query: "
             f"'{query} specifications mm datasheet site:manufacturer.com' "
             f"or fetch the product's spec page directly with WebFetch. "
+            f"If those come back thin, use the Bright Data MCP tools as SKILL.md Step 1 "
+            f"describes, then cache the page with --page. "
             f"Extract numeric dimensions and proceed to generate_model.py."
         )
 
     return result
 
 
-def get_specs(query: str, force_refresh: bool = False, fetch_url: Optional[str] = None) -> dict:
+def get_specs(query: str, force_refresh: bool = False, fetch_url: Optional[str] = None,
+              page: Optional[Path] = None) -> dict:
     """
     Get specs for a query, using cache if available and fresh.
+    A saved page (--page) always replaces the cached entry for its query.
     """
     cache = load_cache()
     key = cache_key(query)
 
-    if not force_refresh and key in cache:
+    if page is None and not force_refresh and key in cache:
         entry = cache[key]
         if is_cache_fresh(entry):
             age = (datetime.now(timezone.utc) - datetime.fromisoformat(entry["cached_at"])).days
             print(f"Cache hit (age: {age}d): {query}")
             return entry["result"]
 
-    result = search_web(query, fetch_url=fetch_url)
+    if page is not None:
+        result = page_specs(page, query, fetch_url)
+    else:
+        result = search_web(query, fetch_url=fetch_url)
 
     cache[key] = {
         "query": query,
@@ -324,7 +353,11 @@ def parse_args() -> argparse.Namespace:
         description="Search for real part specifications before 3D modeling."
     )
     parser.add_argument("query", nargs="?", help="Part description to search for")
-    parser.add_argument("--url", help="Fetch a specific URL for spec extraction (tier-2 fallback)")
+    parser.add_argument("--url", help="Fetch a specific URL for spec extraction (tier-2 fallback); "
+                                      "with --page, the URL the page came from")
+    parser.add_argument("--page", type=Path,
+                        help="Extract and cache specs from a saved page (e.g. Bright Data markdown) "
+                             "instead of fetching")
     parser.add_argument("--refresh", action="store_true", help="Force re-search even if cached")
     parser.add_argument("--json", action="store_true", dest="json_output",
                         help="Output as JSON")
@@ -349,7 +382,11 @@ def main() -> None:
         print("Example: python3 search_specs.py \"Canon 40mm f2.8 lens outer diameter\"")
         sys.exit(1)
 
-    result = get_specs(args.query, force_refresh=args.refresh, fetch_url=args.url)
+    if args.page is not None and not args.page.is_file():
+        print(f"ERROR: --page file not found: {args.page}")
+        sys.exit(1)
+
+    result = get_specs(args.query, force_refresh=args.refresh, fetch_url=args.url, page=args.page)
 
     if args.json_output:
         print(json.dumps(result, indent=2))

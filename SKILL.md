@@ -35,10 +35,32 @@ First, try the local search script:
 python3 scripts/search_specs.py "Canon EF 40mm f2.8 lens outer diameter"
 ```
 
-**If the script returns no concrete millimeter values** (status: `no_instant_answer` or vague text),
+**If the script returns no concrete millimeter values** (status: `not_found` or vague text),
 do NOT stop. Use your own `search_web` tool to query the product's official datasheet,
 spec page, or Wikipedia. Extract the three key numbers: outer dimension, inner dimension, height.
 Only proceed to Step 2 once you have real numbers with a source you can cite.
+
+**If your own search and fetch tools come back thin**, use the Bright Data MCP server
+(`brightdata`, when it is connected):
+
+1. `mcp__brightdata__search_engine` with a query such as
+   `"<part> dimensions mm datasheet"` to find the manufacturer's spec page or PDF.
+2. `mcp__brightdata__scrape_as_markdown` on the one best URL.
+3. Save the returned markdown to `output/<name>_page.md` and cache it, so the same lookup
+   never spends another request:
+   ```bash
+   python3 scripts/search_specs.py --page output/<name>_page.md --url <that URL> "<query>"
+   ```
+
+Rules for Bright Data:
+- It runs on a free tier of 5,000 requests a month, with a cap of 60 calls an hour.
+  Check the cache first, and make one search and one scrape per part, not a sweep.
+- Use it only for public spec pages and datasheets. Never use it on mcmaster.com:
+  McMaster-Carr's terms ban robots and scraping, and they ban 3D printing the parts
+  from its CAD models. If a site blocks automated access or its terms forbid scraping,
+  use another source or ask the user to read the number off the page.
+- Never download CAD files or model archives with it.
+- Cite the URL the numbers came from, the same as any other source.
 
 All results are cached to `specs_cache.json`. On a cache hit, read the cached result and
 extract dimensions directly — no re-search needed.
@@ -156,7 +178,8 @@ variable in the build script. Do not ask the user to do this mapping manually.
 | Part snaps during press fit | No interference margin | 0.1–0.3mm interference (tolerances.md) |
 | Overhangs fail | >45° without supports | Redesign or add supports in slicer |
 | `watertight: FAIL` | Subtracted body flush with face | Add Z-offset of 0.1mm on subtracted body |
-| `search_specs.py` returns empty | DuckDuckGo Instant Answer has no entry | Use `search_web` tool on manufacturer datasheet |
+| `search_specs.py` returns empty | DuckDuckGo Instant Answer has no entry | Use `search_web` tool on manufacturer datasheet, then Bright Data (Step 1) |
+| Bright Data tools missing | Server not connected or no API token in the Keychain | Run `claude mcp list`; the launcher's error names the Keychain entry it needs |
 
 ---
 
